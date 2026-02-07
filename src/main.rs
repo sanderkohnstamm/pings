@@ -31,6 +31,12 @@ async fn main() -> Result<()> {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut app = App::new(tx);
     app.load_config();
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    for addr in &args {
+        app.add_host(addr);
+    }
+
     app.start_all_pings();
 
     let mut event_stream = EventStream::new();

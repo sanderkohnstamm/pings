@@ -223,6 +223,19 @@ impl App {
         }
     }
 
+    pub fn add_host(&mut self, address: &str) {
+        let address = address.trim().to_string();
+        if address.is_empty() || self.hosts.iter().any(|h| h.config.address == address) {
+            return;
+        }
+        let config = HostConfig {
+            address,
+            label: None,
+            ssh_user: None,
+        };
+        self.hosts.push(HostEntry::new(config));
+    }
+
     pub fn add_host_from_input(&mut self) {
         let input = self.input.trim().to_string();
         if input.is_empty() {
