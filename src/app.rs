@@ -17,6 +17,8 @@ pub struct HostConfig {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_user: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_password: Option<String>,
 }
 
 pub struct PingStats {
@@ -114,6 +116,7 @@ pub enum InputMode {
     Normal,
     AddingHost,
     SettingSshUser,
+    SettingSshPassword,
 }
 
 pub struct PingUpdate {
@@ -128,7 +131,7 @@ pub struct App {
     pub input: String,
     pub cursor: usize,
     pub should_quit: bool,
-    pub should_ssh: Option<(String, String)>,
+    pub should_ssh: Option<(String, String, Option<String>)>,
     pub ssh_after_user: bool,
     ping_tx: mpsc::UnboundedSender<PingUpdate>,
 }
@@ -232,6 +235,7 @@ impl App {
             address,
             label: None,
             ssh_user: None,
+            ssh_password: None,
         };
         self.hosts.push(HostEntry::new(config));
     }
@@ -266,6 +270,7 @@ impl App {
             address,
             label,
             ssh_user,
+            ssh_password: None,
         };
         self.hosts.push(HostEntry::new(config));
         let idx = self.hosts.len() - 1;
@@ -304,12 +309,41 @@ impl App {
         }
         let host = &self.hosts[self.selected];
         if let Some(ref user) = host.config.ssh_user {
-            self.should_ssh = Some((host.config.address.clone(), user.clone()));
+            self.should_ssh = Some((
+                host.config.address.clone(),
+                user.clone(),
+                host.config.ssh_password.clone(),
+            ));
         } else {
             self.mode = InputMode::SettingSshUser;
             self.input.clear();
             self.cursor = 0;
             self.ssh_after_user = true;
+        }
+    }
+
+    pub fn enter_ssh_password_mode(&mut self) {
+        if self.hosts.is_empty() || self.selected >= self.hosts.len() {
+            return;
+        }
+        self.mode = InputMode::SettingSshPassword;
+        self.input = self.hosts[self.selected]
+            .config
+            .ssh_password
+            .clone()
+            .unwrap_or_default();
+        self.cursor = self.input.len();
+    }
+
+    pub fn set_ssh_password_from_input(&mut self) {
+        let password = self.input.trim().to_string();
+        if !self.hosts.is_empty() && self.selected < self.hosts.len() {
+            self.hosts[self.selected].config.ssh_password = if password.is_empty() {
+                None
+            } else {
+                Some(password)
+            };
+            self.save_config();
         }
     }
 

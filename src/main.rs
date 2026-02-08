@@ -55,17 +55,39 @@ async fn main() -> Result<()> {
             _ = tick.tick() => {}
         }
 
-        if let Some((addr, user)) = app.should_ssh.take() {
+        if let Some((addr, user, password)) = app.should_ssh.take() {
             disable_raw_mode()?;
             execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
 
-            let _ = tokio::process::Command::new("ssh")
-                .arg(format!("{}@{}", user, addr))
-                .stdin(Stdio::inherit())
-                .stdout(Stdio::inherit())
-                .stderr(Stdio::inherit())
-                .status()
-                .await;
+            let target = format!("{}@{}", user, addr);
+            let status = if let Some(ref pw) = password {
+                tokio::process::Command::new("sshpass")
+                    .arg("-p")
+                    .arg(pw)
+                    .arg("ssh")
+                    .arg("-o")
+                    .arg("StrictHostKeyChecking=no")
+                    .arg(&target)
+                    .stdin(Stdio::inherit())
+                    .stdout(Stdio::inherit())
+                    .stderr(Stdio::inherit())
+                    .status()
+                    .await
+            } else {
+                tokio::process::Command::new("ssh")
+                    .arg(&target)
+                    .stdin(Stdio::inherit())
+                    .stdout(Stdio::inherit())
+                    .stderr(Stdio::inherit())
+                    .status()
+                    .await
+            };
+
+            if let Err(e) = status {
+                // Brief message before re-entering TUI
+                eprintln!("SSH failed: {}", e);
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
 
             enable_raw_mode()?;
             execute!(terminal.backend_mut(), EnterAlternateScreen)?;
@@ -94,8 +116,9 @@ fn handle_event(app: &mut App, event: Event) {
 
     match app.mode {
         InputMode::Normal => handle_normal_key(app, key),
-        InputMode::AddingHost => handle_input_key(app, key, true),
-        InputMode::SettingSshUser => handle_input_key(app, key, false),
+        InputMode::AddingHost => handle_input_key(app, key, InputTarget::AddHost),
+        InputMode::SettingSshUser => handle_input_key(app, key, InputTarget::SshUser),
+        InputMode::SettingSshPassword => handle_input_key(app, key, InputTarget::SshPassword),
     }
 }
 
@@ -109,21 +132,35 @@ fn handle_normal_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('d') => app.remove_selected(),
         KeyCode::Char('s') => app.initiate_ssh(),
         KeyCode::Char('u') => app.enter_ssh_user_mode(),
+        KeyCode::Char('p') => app.enter_ssh_password_mode(),
         KeyCode::Up | KeyCode::Char('k') => app.select_prev(),
         KeyCode::Down | KeyCode::Char('j') => app.select_next(),
         _ => {}
     }
 }
 
-fn handle_input_key(app: &mut App, key: KeyEvent, is_add: bool) {
+enum InputTarget {
+    AddHost,
+    SshUser,
+    SshPassword,
+}
+
+fn handle_input_key(app: &mut App, key: KeyEvent, target: InputTarget) {
     match key.code {
         KeyCode::Enter => {
-            let should_ssh = if is_add {
-                app.add_host_from_input();
-                false
-            } else {
-                app.set_ssh_user_from_input();
-                app.ssh_after_user && !app.input.trim().is_empty()
+            let should_ssh = match target {
+                InputTarget::AddHost => {
+                    app.add_host_from_input();
+                    false
+                }
+                InputTarget::SshUser => {
+                    app.set_ssh_user_from_input();
+                    app.ssh_after_user && !app.input.trim().is_empty()
+                }
+                InputTarget::SshPassword => {
+                    app.set_ssh_password_from_input();
+                    false
+                }
             };
             app.mode = InputMode::Normal;
             app.input.clear();

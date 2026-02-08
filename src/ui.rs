@@ -150,10 +150,10 @@ fn draw_sparkline(frame: &mut Frame, app: &App, area: Rect) {
     let host = &app.hosts[app.selected];
     let data = host.stats.sparkline_data();
 
-    let title = if let Some(ref user) = host.config.ssh_user {
-        format!(" {} ({}@) ", host.config.address, user)
-    } else {
-        format!(" {} ", host.config.address)
+    let title = match (&host.config.ssh_user, &host.config.ssh_password) {
+        (Some(user), Some(_)) => format!(" {} ({}@ + pw) ", host.config.address, user),
+        (Some(user), None) => format!(" {} ({}@) ", host.config.address, user),
+        _ => format!(" {} ", host.config.address),
     };
 
     let sparkline = Sparkline::default()
@@ -182,7 +182,9 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
                 Span::styled("[s]", Style::default().fg(Color::Cyan)),
                 Span::styled(" SSH  ", Style::default().fg(Color::DarkGray)),
                 Span::styled("[u]", Style::default().fg(Color::Cyan)),
-                Span::styled(" Set user  ", Style::default().fg(Color::DarkGray)),
+                Span::styled(" User  ", Style::default().fg(Color::DarkGray)),
+                Span::styled("[p]", Style::default().fg(Color::Cyan)),
+                Span::styled(" Password  ", Style::default().fg(Color::DarkGray)),
                 Span::styled("[", Style::default().fg(Color::Cyan)),
                 Span::styled("\u{2191}\u{2193}", Style::default().fg(Color::Cyan)),
                 Span::styled("]", Style::default().fg(Color::Cyan)),
@@ -200,7 +202,7 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
             frame.render_widget(paragraph, area);
         }
         InputMode::AddingHost => {
-            draw_input(frame, app, area, "Add host (user@address label)");
+            draw_input(frame, app, area, "Add host (user@address label)", false);
         }
         InputMode::SettingSshUser => {
             let label = if !app.hosts.is_empty() && app.selected < app.hosts.len() {
@@ -208,17 +210,30 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
             } else {
                 "SSH user".to_string()
             };
-            draw_input(frame, app, area, &label);
+            draw_input(frame, app, area, &label, false);
+        }
+        InputMode::SettingSshPassword => {
+            let label = if !app.hosts.is_empty() && app.selected < app.hosts.len() {
+                format!("SSH password for {}", app.hosts[app.selected].config.address)
+            } else {
+                "SSH password".to_string()
+            };
+            draw_input(frame, app, area, &label, true);
         }
     }
 }
 
-fn draw_input(frame: &mut Frame, app: &App, area: Rect, label: &str) {
+fn draw_input(frame: &mut Frame, app: &App, area: Rect, label: &str, masked: bool) {
     let prefix = format!("{}: ", label);
+    let display_text = if masked {
+        "*".repeat(app.input.len())
+    } else {
+        app.input.clone()
+    };
 
     let input = Paragraph::new(Line::from(vec![
         Span::styled(&prefix, Style::default().fg(Color::Yellow)),
-        Span::raw(&app.input),
+        Span::raw(&display_text),
     ]))
     .block(
         Block::default()
